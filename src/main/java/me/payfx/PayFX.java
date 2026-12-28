@@ -22,9 +22,15 @@ import java.util.regex.Pattern;
 
 public class PayFX implements ClientModInitializer {
     // The whole line must match, so normal player chat can't trigger it
+    private static final String NAME = "(\\.?[A-Za-z0-9_]{1,16})";
+    private static final String MONEY = "\\$\\s*([0-9][0-9,]*(?:\\.[0-9]+)?)\\s*([KMBT]?)";
     private static final Pattern PAID = Pattern.compile(
-            "^\\.?([A-Za-z0-9_]{1,16}) paid you \\$([0-9][0-9,]*(?:\\.[0-9]+)?)([KMBT]?)\\.?$",
-            Pattern.CASE_INSENSITIVE);
+            "^" + NAME + " (?:has )?paid you " + MONEY + "\\.?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern WERE_PAID = Pattern.compile(
+            "^You were paid " + MONEY + " by " + NAME + "\\.?$", Pattern.CASE_INSENSITIVE);
+    private String lastLine = "";
+    private boolean lastOverlay;
+    private long lastTime;
     private static final String[] TITLES = {"PAYMENT", "NICE!", "MONEY RAIN", "HUGE!", "BILLIONAIRE", "INSANE!!", "GODLIKE!!!"};
     private static final int[] MILLIS = {3000, 4000, 5000, 6000, 7500, 9000, 11000};
     private static final int[] COLORS = {0xFFD23F, 0x55FF7A, 0x3FE0FF, 0xC653FF, 0xFF4FA3};
@@ -38,7 +44,14 @@ public class PayFX implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (!overlay) read(message.getString().replaceAll("\u00a7.", "").trim());
+            String line = message.getString().replaceAll("\u00a7.", "").replace('\u00a0', ' ').trim();
+            long now = System.currentTimeMillis();
+            // The server can show one payment both in chat and above the hotbar
+            if (line.equals(lastLine) && overlay != lastOverlay && now - lastTime < 1000) return;
+            lastLine = line;
+            lastOverlay = overlay;
+            lastTime = now;
+            read(line);
         });
         // "!testpay 5B" previews a payment and is never sent to the server
         ClientSendMessageEvents.ALLOW_CHAT.register(text -> {
@@ -51,15 +64,22 @@ public class PayFX implements ClientModInitializer {
     }
 
     private void read(String line) {
+        String name, number, unit;
         Matcher m = PAID.matcher(line);
-        if (!m.matches()) return;
-        String unit = m.group(3).toUpperCase(Locale.ROOT);
-        double value = Double.parseDouble(m.group(2).replace(",", ""));
+        if (m.matches()) {
+            name = m.group(1); number = m.group(2); unit = m.group(3);
+        } else {
+            m = WERE_PAID.matcher(line);
+            if (!m.matches()) return;
+            number = m.group(1); unit = m.group(2); name = m.group(3);
+        }
+        unit = unit.toUpperCase(Locale.ROOT);
+        double value = Double.parseDouble(number.replace(",", ""));
         value *= switch (unit) { case "K" -> 1e3; case "M" -> 1e6; case "B" -> 1e9; case "T" -> 1e12; default -> 1; };
         double[] limits = {1e6, 1e7, 1e8, 1e9, 1e10, 1e11};
         int tier = 0;
         while (tier < limits.length && value >= limits[tier]) tier++;
-        if (queue.size() < 10) queue.add(new Payment(m.group(1), "$" + m.group(2) + unit, tier));
+        if (queue.size() < 10) queue.add(new Payment(name, "$" + number + unit, tier));
     }
 
     private static void sound(SoundEvent event, float pitch) {
