@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "payfx",
+  "version": "1.0",
+  "name": "PayFX",
+  "description": "Animations when someone pays you. Bigger payments, crazier effects.",
+  "environment": "client",
+  "entrypoints": { "client": ["me.payfx.PayFX"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "fabric-api": "*", "java": ">=21" }
+}
